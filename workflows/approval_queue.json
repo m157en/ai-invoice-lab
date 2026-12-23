@@ -1,0 +1,284 @@
+{
+  "name": "AI Invoice Lab – V3 Approval Queue",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/invoice_records",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "status",
+              "value": "in.(READY_FOR_APPROVAL,REVIEW_REQUIRED)"
+            },
+            {
+              "name": "human_approval_required",
+              "value": "eq.true"
+            },
+            {
+              "name": "limit",
+              "value": "20"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        0,
+        0
+      ],
+      "id": "ccf35166-c858-471e-ba4f-3eaaf340f941",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -208,
+        16
+      ],
+      "id": "b80f0c7b-1e0d-443b-842a-c555a906839a",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "Invoice Approval",
+        "formDescription": "Select an invoice and record your decision. No payment will be executed.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "invoice_number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "APPROVE"
+                  },
+                  {
+                    "option": "REJECT"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "comment",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.3,
+      "position": [
+        448,
+        0
+      ],
+      "id": "5c271f2d-23b6-4fb0-9fe1-9a9aedd69c94",
+      "name": "Wait"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e7be969d-e1cf-4ca0-97ea-bf716950f033",
+              "name": "approval_url",
+              "value": "={{ $execution.resumeFormUrl }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "a9e0f440-d24a-41c1-99d1-8e18430a652e",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "const form = $input.first().json;\nconst rows = $('HTTP Request').first().json.body;\nconst matches = rows.filter(r =>\n  r.invoice?.invoice_number === form.invoice_number\n  && r.human_approval_required === true\n  && r.payment_executed === false\n);\nif (matches.length !== 1) throw new Error('Invoice not uniquely found');\nconst row = matches[0];\nif (!['APPROVE', 'REJECT'].includes(form.decision))\n  throw new Error('Invalid decision');\nif (!form.comment?.trim()) throw new Error('Comment is required');\nif (form.decision === 'APPROVE' &&\n    (row.status !== 'READY_FOR_APPROVAL' || row.reasons.length > 0))\n  throw new Error('Resolve discrepancies before approval');\nreturn [{ json: {\n  invoice_key: row.invoice_key,\n  previous_status: row.status,\n  decision: form.decision,\n  comment: form.comment,\n  decided_at: form.submittedAt,\n  new_status: form.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',\n  payment_executed: false\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "84137aad-9600-4953-8501-c870f026ab43",
+      "name": "Validate human decision"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/invoice_records",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "invoice_key",
+              "value": "={{ 'in.(' + JSON.stringify($json.invoice_key) + ')' }}"
+            },
+            {
+              "name": "status",
+              "value": "={{ 'eq.' + $json.previous_status }}"
+            },
+            {
+              "name": "human_approval_required",
+              "value": "eq.true"
+            },
+            {
+              "name": "payment_executed",
+              "value": "eq.false"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "handling=strict,max-affected=1,return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  status: $json.new_status,\n  human_approval_required: false,\n  approval_comment: $json.comment,\n  decided_at: $json.decided_at\n}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        928,
+        0
+      ],
+      "id": "bf8b63b8-9c24-4d0e-bbef-c403d49b3a6c",
+      "name": "Save human decision"
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst intended = $('Validate human decision').first().json;\nif (res.statusCode !== 200 || !Array.isArray(res.body))\n  throw new Error('Invalid API response');\nif (res.body.length === 0)\n  return [{json: {result: 'NO_CHANGE', invoice_key: intended.invoice_key}}];\nconst row = res.body[0];\nif (res.body.length !== 1 || row.invoice_key !== intended.invoice_key ||\n    row.status !== intended.new_status || row.payment_executed !== false ||\n    row.human_approval_required !== false)\n  throw new Error('Unexpected database result');\nreturn [{json: {result: 'SAVED', invoice_key: row.invoice_key,\n  status: row.status, payment_executed: false}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1152,
+        0
+      ],
+      "id": "2b414af2-7824-4611-b000-895759bdf74b",
+      "name": "Approval result"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Validate human decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate human decision": {
+      "main": [
+        [
+          {
+            "node": "Save human decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save human decision": {
+      "main": [
+        [
+          {
+            "node": "Approval result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodeGroups": []
+}
