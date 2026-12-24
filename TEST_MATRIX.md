@@ -1,6 +1,6 @@
 # Test matrix
 
-All evidence is from the local synthetic demo. Dates: 22–23 December 2026.
+All evidence is from the local synthetic demo. Dates: 22–24 December 2026.
 
 | Case | Expected | Observed |
 |---|---|---|
@@ -15,7 +15,7 @@ All evidence is from the local synthetic demo. Dates: 22–23 December 2026.
 | Payment invariant | False for all rows | PASS: DB readback of five rows |
 | Deliberate automatic 403 | Error Monitor logs ACCESS_DENIED locally | PASS: execution 38 (controlled failure) |
 | Simulated retry paths in V2 | 503 recovery, exhaustion, 401 immediate error | PASS in mock tests; no live outage tested |
-| APPROVE on unresolved discrepancy | Fail before PATCH | Implemented guard; separate negative run not performed |
+| APPROVE on unresolved discrepancy (INV-003, UNKNOWN_CONTRACT) | Fail before PATCH; leave row pending | PASS (24 Dec): validation stopped with `Resolve discrepancies before approval`; PATCH did not execute. Subsequent GET confirmed REVIEW_REQUIRED, human_approval_required=true, payment_executed=false, approval_comment=null, decided_at=null. |
 | Concurrent approvals / conflicting revisions | One transition; no hidden data loss | Not independently tested |
 | Authenticated review / multiple tenants / real OCR | Qualified and authorized review | Not implemented or tested |
 
